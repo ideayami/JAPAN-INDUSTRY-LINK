@@ -6,11 +6,35 @@ if (!app) throw new Error('#app が見つかりません');
 const PREFECTURES = ['北海道','青森県','岩手県','宮城県','秋田県','山形県','福島県','茨城県','栃木県','群馬県','埼玉県','千葉県','東京都','神奈川県','新潟県','富山県','石川県','福井県','山梨県','長野県','岐阜県','静岡県','愛知県','三重県','滋賀県','京都府','大阪府','兵庫県','奈良県','和歌山県','鳥取県','島根県','岡山県','広島県','山口県','徳島県','香川県','愛媛県','高知県','福岡県','佐賀県','長崎県','熊本県','大分県','宮崎県','鹿児島県','沖縄県'];
 const TECHNOLOGIES = ['切削加工','旋盤加工','フライス加工','研削加工','板金加工','プレス加工','鋳造','鍛造','溶接','表面処理','熱処理','射出成形','3Dプリンティング','電子部品製造','精密加工','組立加工','食品加工','化学加工','その他'];
 
+
+const TECH_INFO: Record<string, {desc: string; use: string}> = {
+  '切削加工': { desc: '刃物状の工具で材料を削り取り、目的の形状に仕上げる除去加工の総称です。', use: '軸・ブロック状部品、精密な仕上げ' },
+  '旋盤加工': { desc: '材料を回転させ、固定した切削工具を当てて削る旋削加工です。', use: '丸い軸・円筒形状の部品' },
+  'フライス加工': { desc: '回転する切削工具で、固定した材料の平面・溝・複雑な形状を削る加工です。', use: '平面・溝・ポケット形状の部品' },
+  '研削加工': { desc: '砥石の砥粒で表面を微細に削り、寸法精度と表面粗さを改善する仕上げ加工です。', use: '精密な仕上げ面、工具・金型の仕上げ' },
+  '板金加工': { desc: '金属板を切断・穴あけ・曲げし、必要に応じて溶接やねじ止めで組み立てる加工です。', use: '筐体・カバー・ブラケット、少量生産や試作' },
+  'プレス加工': { desc: '上下一対の金型で金属板をはさみ、強い力をかけて打ち抜き・曲げ・絞りを行う加工です。', use: '自動車ボディパネル、家電筐体、電子部品端子' },
+  '鋳造': { desc: '金属を溶かして型に流し込み、冷やして固める成形加工です。砂型鋳造やダイカストなどがあります。', use: '複雑な形状の一体成形（エンジンブロック等）' },
+  '鍛造': { desc: '金属の塊に圧力や打撃を加えて形を作る加工です。加熱する熱間鍛造と常温の冷間鍛造があります。', use: '強度が必要な部品（シャフト・ギア等）' },
+  '溶接': { desc: '熱や圧力で金属同士を接合し、一体化する接合加工です。', use: '構造物・配管・組立品の接合' },
+  '表面処理': { desc: 'めっき・塗装・陽極酸化（アルマイト）などで表面に防錆・耐摩耗・外観などの機能を持たせる処理です。', use: '防錆、耐摩耗、外観の向上' },
+  '熱処理': { desc: '焼入れ・焼戻し・焼なましなど、加熱と冷却で硬さや粘りなどの性質を変える処理です。', use: '歯車・軸・工具の硬さと粘りの調整' },
+  '射出成形': { desc: '溶かした樹脂を金型に射出して固める成形加工です。金型費用がかかる一方、量産で単価を下げられます。', use: '樹脂部品・筐体の量産' },
+  '3Dプリンティング': { desc: '材料を積み重ねて形を作る付加加工です。金型が不要で複雑な内部形状も作れます。', use: '試作、少量の特注品、複雑形状' },
+  '電子部品製造': { desc: '電子回路や半導体などを用いた部品・基板の製造分野です。工業統計では電子部品・デバイス・電子回路製造業として集計されます。', use: '電子基板、電子デバイス、制御部品' },
+  '精密加工': { desc: '高い寸法精度や表面品質が求められる部品を、切削・研削などで仕上げる加工の総称です。', use: '精密機械部品、光学・医療機器部品' },
+  '組立加工': { desc: '複数の部品をねじ締結・接着・溶接などで組み合わせて製品にする工程です。', use: '装置・ユニット・完成品の組立' },
+  '食品加工': { desc: '農畜水産物を原料に食品を製造する分野です。工業統計では食料品製造業として集計されます。', use: '加工食品、飲料、調味料の製造' },
+  '化学加工': { desc: '化学反応や混合・分離などを用いて化学製品を製造する分野です。工業統計では化学工業として集計されます。', use: '化学製品、樹脂・ゴム製品の原料製造' },
+  'その他': { desc: '上記分類に当てはまらない加工技術です。登録時に製造品目・設備欄へ具体的な内容を記載してください。', use: '分類外の加工・特殊工程' },
+};
+const TECH_SOURCE = { name: '経済産業省 工業統計調査', url: 'https://www.meti.go.jp/statistics/tyo/kougyo/result-2/r02/kakuho/sangyo/index.html' };
+
 const SOURCES = [
-  { name: '経済産業省', url: 'https://www.meti.go.jp/', note: '産業政策・統計の公式情報' },
-  { name: '中小企業庁', url: 'https://www.chusho.meti.go.jp/', note: '中小製造業の支援情報' },
-  { name: 'e-Stat（政府統計）', url: 'https://www.e-stat.go.jp/', note: '工業統計などの公式統計' },
-  { name: 'gBizINFO', url: 'https://info.gbiz.go.jp/', note: '法人情報' },
+  { name: '経済産業省', url: 'https://www.meti.go.jp/', note: '産業政策・工業統計調査などの公式情報。工業統計調査は製造業の事業所数・従業者数・製造品出荷額等を集計する国の統計です。' },
+  { name: '中小企業庁', url: 'https://www.chusho.meti.go.jp/', note: '中小企業・小規模事業者向けの支援策・補助金の公式情報です。' },
+  { name: 'e-Stat（政府統計）', url: 'https://www.e-stat.go.jp/', note: '政府統計の総合窓口。工業統計調査・経済構造実態調査などの統計表を検索・閲覧できます。' },
+  { name: 'gBizINFO', url: 'https://info.gbiz.go.jp/', note: '経済産業省の法人情報サイト。法人の基本情報・補助金・特許などの公開情報を検索できます。' },
 ];
 
 interface Factory { name: string; region: string; technology: string; products: string; equipment: string; website: string; status: string }
@@ -65,7 +89,7 @@ function sourceCards(): HTMLElement {
     const card = el('article', 'card');
     const link = el('a', 'button secondary', '公式ページを開く');
     link.href = source.url; link.target = '_blank'; link.rel = 'noopener noreferrer';
-    card.append(el('h3', '', source.name), el('p', '', source.note), el('p', 'meta', '取得状況：公式ページへのリンク（自動取得は利用条件確認後に段階実装）'), link);
+    card.append(el('h3', '', source.name), el('p', '', source.note), el('p', 'meta', '確認状態：公式情報で確認（確認日：2026-12-20）。最新情報は公式ページで確認してください。'), link);
     grid.append(card);
   }
   return grid;
@@ -97,7 +121,7 @@ function renderHome(): void {
 function renderSearch(): void {
   const page = el('section', '');
   page.append(el('h1', '', '全国工場・製造企業検索'), notice(),
-    el('p', '', '公的データの自動取得は利用条件確認後に段階実装します。現在はこのブラウザに登録した工場を検索できます。'));
+    el('p', '', '実データページでは、公式統計（製造業事業所数・製造品出荷額等）と公開データの工場203件を検索できます。このページでは、このブラウザに登録した工場を検索できます。'));
   const search = el('input', 'input');
   search.placeholder = '企業名・加工技術・製造品目で検索';
   search.setAttribute('aria-label', '企業名・加工技術・製造品目で検索');
@@ -135,27 +159,53 @@ function renderTechnologies(): void {
   for (const tech of TECHNOLOGIES) {
     const card = el('article', 'card');
     const count = factories.filter((f) => f.technology === tech).length;
-    card.append(el('h3', '', tech), el('p', '', `登録工場：${count}件（このブラウザ内）`));
+    const info = TECH_INFO[tech];
+    card.append(el('h3', '', tech),
+      el('p', '', info ? info.desc : ''),
+      el('p', '', info ? `主な用途：${info.use}` : ''),
+      el('p', '', `登録工場：${count}件（このブラウザ内）`),
+      el('p', 'meta', `出典：${TECH_SOURCE.name}ほか公式情報／確認日：2026-12-20／確認状態：公式情報で確認`));
+    const link = el('a', 'button secondary', '出典（公式ページ）を開く');
+    link.href = TECH_SOURCE.url; link.target = '_blank'; link.rel = 'noopener noreferrer';
+    card.append(link);
     grid.append(card);
   }
   page.append(grid);
   root.replaceChildren(page);
 }
 
-function renderRegions(): void {
+async function renderRegions(): Promise<void> {
   const page = el('section', '');
-  page.append(el('h1', '', '地域別産業情報'), notice());
+  page.append(el('h1', '', '地域別産業情報'), notice(),
+    el('p', '', '都道府県別の製造業事業所数・製造品出荷額等は、総務省統計局「統計ダッシュボード」の公式統計（取得日：2026-12-20、公共データ利用規約PDL1.0）を表示します。詳細は実データページで確認できます。'));
   const search = el('input', 'input');
   search.placeholder = '都道府県名で検索';
   search.setAttribute('aria-label', '都道府県名で検索');
   const list = el('div', 'card-grid');
   const factories = loadFactories();
+  const stats = new Map<string, string>();
+  try {
+    const res = await fetch('data/statistics.json');
+    const data = (await res.json()) as StatsFile;
+    if (!data.rows && data.parts) { data.rows = []; for (const part of data.parts) { const pr = await fetch(`data/${part}`); const pj = (await pr.json()) as {rows: Array<[string,string,number,number,string]>}; data.rows.push(...pj.rows); } }
+    for (const indicator of ['製造業事業所数', '製造品出荷額等']) {
+      const rows = (data.rows ?? []).filter(r => r[1] === indicator);
+      const latestYear = Math.max(...rows.map(r => r[2]));
+      for (const r of rows.filter(r => r[2] === latestYear)) {
+        const prev = stats.get(r[0]);
+        stats.set(r[0], `${prev ? prev + '／' : ''}${indicator}：${r[3].toLocaleString('ja-JP')}${r[4]}（${latestYear}年）`);
+      }
+    }
+  } catch { /* 統計取得失敗時は登録件数のみ表示 */ }
   const draw = () => {
     list.replaceChildren();
     for (const pref of PREFECTURES.filter((p) => p.includes(search.value.trim()))) {
       const card = el('article', 'card');
       const count = factories.filter((f) => f.region.includes(pref)).length;
-      card.append(el('h3', '', pref), el('p', '', `登録工場：${count}件（このブラウザ内）／産業統計：未取得`));
+      card.append(el('h3', '', pref),
+        el('p', '', stats.get(pref) ?? '産業統計：この都道府県の最新値は統計データに掲載がありません（実データページで確認）'),
+        el('p', '', `登録工場：${count}件（このブラウザ内）`),
+        el('p', 'meta', '出典：総務省統計局 統計ダッシュボード／確認日：2026-12-20／確認状態：公式情報で確認'));
       list.append(card);
     }
     if (!list.children.length) list.append(el('p', '', '該当する都道府県がありません。'));
@@ -358,7 +408,7 @@ function route(): void {
   const hash = location.hash;
   if (hash.startsWith('#/search')) renderSearch();
   else if (hash.startsWith('#/technologies')) renderTechnologies();
-  else if (hash.startsWith('#/regions')) renderRegions();
+  else if (hash.startsWith('#/regions')) void renderRegions();
   else if (hash.startsWith('#/register')) renderRegister();
   else if (hash.startsWith('#/requests')) renderRequests();
   else if (hash.startsWith('#/sources')) renderSources();
