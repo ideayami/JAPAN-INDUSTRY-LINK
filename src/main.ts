@@ -121,7 +121,7 @@ function renderHome(): void {
 function renderSearch(): void {
   const page = el('section', '');
   page.append(el('h1', '', '全国工場・製造企業検索'), notice(),
-    el('p', '', '実データページでは、公式統計（製造業事業所数・製造品出荷額等）と公開データの工場203件を検索できます。このページでは、このブラウザに登録した工場を検索できます。'));
+    el('p', '', '実データページでは、公式統計18指標・10,152件（製造業事業所数・製造品出荷額等・付加価値額・従業者数・工業用水量・工業地域面積など）と公開データの工場等203件を検索できます。このページでは、このブラウザに登録した工場を検索できます。'));
   const search = el('input', 'input');
   search.placeholder = '企業名・加工技術・製造品目で検索';
   search.setAttribute('aria-label', '企業名・加工技術・製造品目で検索');

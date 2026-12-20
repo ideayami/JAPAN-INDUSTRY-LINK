@@ -13,3 +13,12 @@ test('公的情報源リンクがある', () => {
 test('公開サイトにGit情報がない', () => {
   assert.doesNotMatch(main, /github/i);
 });
+test('実データ件数が一致する', () => {
+  const stats = JSON.parse(readFileSync(new URL('../public/data/statistics.json', import.meta.url), 'utf8'));
+  let rows = 0;
+  for (const part of stats.parts) rows += JSON.parse(readFileSync(new URL(`../public/data/${part}`, import.meta.url), 'utf8')).rows.length;
+  assert.equal(rows, stats.total);
+  assert.ok(stats.indicators.length >= 18);
+  const fac = JSON.parse(readFileSync(new URL('../public/data/facilities.json', import.meta.url), 'utf8'));
+  assert.ok(fac.items.length >= 200);
+});
