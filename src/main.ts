@@ -1,0 +1,274 @@
+import './style.css';
+
+const app = document.querySelector<HTMLDivElement>('#app');
+if (!app) throw new Error('#app が見つかりません');
+
+const PREFECTURES = ['北海道','青森県','岩手県','宮城県','秋田県','山形県','福島県','茨城県','栃木県','群馬県','埼玉県','千葉県','東京都','神奈川県','新潟県','富山県','石川県','福井県','山梨県','長野県','岐阜県','静岡県','愛知県','三重県','滋賀県','京都府','大阪府','兵庫県','奈良県','和歌山県','鳥取県','島根県','岡山県','広島県','山口県','徳島県','香川県','愛媛県','高知県','福岡県','佐賀県','長崎県','熊本県','大分県','宮崎県','鹿児島県','沖縄県'];
+const TECHNOLOGIES = ['切削加工','旋盤加工','フライス加工','研削加工','板金加工','プレス加工','鋳造','鍛造','溶接','表面処理','熱処理','射出成形','3Dプリンティング','電子部品製造','精密加工','組立加工','食品加工','化学加工','その他'];
+
+const SOURCES = [
+  { name: '経済産業省', url: 'https://www.meti.go.jp/', note: '産業政策・統計の公式情報' },
+  { name: '中小企業庁', url: 'https://www.chusho.meti.go.jp/', note: '中小製造業の支援情報' },
+  { name: 'e-Stat（政府統計）', url: 'https://www.e-stat.go.jp/', note: '工業統計などの公式統計' },
+  { name: 'gBizINFO', url: 'https://info.gbiz.go.jp/', note: '法人情報' },
+];
+
+interface Factory { name: string; region: string; technology: string; products: string; equipment: string; website: string; status: string }
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text = ''): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text) node.textContent = text;
+  return node;
+}
+
+app.innerHTML = `
+  <header class="site-header">
+    <div class="site-header-inner">
+      <a class="site-logo" href="#/">JAPAN INDUSTRY LINK</a>
+      <nav class="site-nav" aria-label="メインナビゲーション">
+        <a href="#/">トップ</a>
+        <a href="#/search">全国工場検索</a>
+        <a href="#/technologies">加工技術</a>
+        <a href="#/regions">地域別</a>
+        <a href="#/register">企業登録</a>
+        <a href="#/requests">製造委託募集</a>
+        <a href="#/sources">データソース</a>
+        <a href="#/about">運用方針</a>
+      </nav>
+    </div>
+  </header>
+  <main id="page-root" class="site-main"></main>
+  <footer class="site-footer">
+    <p>JAPAN INDUSTRY LINK — 全国製造業・産業ネットワーク総合プラットフォーム</p>
+    <p>開発・運用は完全無料です。設備・生産能力は自己申告と確認済みを区別して表示します。</p>
+  </footer>`;
+const rootElement = app.querySelector<HTMLElement>('#page-root');
+if (!rootElement) throw new Error('#page-root が見つかりません');
+const root: HTMLElement = rootElement;
+
+function notice(): HTMLElement {
+  return el('p', 'lead', '検索結果には情報の出典、確認状況、更新日時を表示します。製造可否・品質・納期・価格は企業への確認が必要です。');
+}
+
+function loadFactories(): Factory[] {
+  try {
+    const parsed = JSON.parse(localStorage.getItem('japan-industry-link:factories') ?? '[]') as Factory[];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch { return []; }
+}
+
+function sourceCards(): HTMLElement {
+  const grid = el('div', 'card-grid');
+  for (const source of SOURCES) {
+    const card = el('article', 'card');
+    const link = el('a', 'button secondary', '公式ページを開く');
+    link.href = source.url; link.target = '_blank'; link.rel = 'noopener noreferrer';
+    card.append(el('h3', '', source.name), el('p', '', source.note), el('p', 'meta', '取得状況：公式ページへのリンク（自動取得は利用条件確認後に段階実装）'), link);
+    grid.append(card);
+  }
+  return grid;
+}
+
+function renderHome(): void {
+  const page = el('section', '');
+  page.append(el('h1', '', '日本全国の工場・製造企業・加工技術'), notice());
+  const grid = el('div', 'card-grid');
+  const cards: Array<[string, string, string]> = [
+    ['全国工場検索', '企業名・地域・加工技術で検索', '#/search'],
+    ['加工技術データベース', '技術分類から工場を探す', '#/technologies'],
+    ['地域別産業情報', '47都道府県の工場情報', '#/regions'],
+    ['企業プロフィール登録', '工場・技術・設備を登録（このブラウザ内）', '#/register'],
+    ['製造委託・加工委託募集', '委託先募集を登録', '#/requests'],
+    ['データソース', '公的情報源と利用条件', '#/sources'],
+  ];
+  for (const [title, text, href] of cards) {
+    const card = el('article', 'card');
+    const link = el('a', 'button secondary', '開く');
+    link.href = href;
+    card.append(el('h3', '', title), el('p', '', text), link);
+    grid.append(card);
+  }
+  page.append(grid);
+  root.replaceChildren(page);
+}
+
+function renderSearch(): void {
+  const page = el('section', '');
+  page.append(el('h1', '', '全国工場・製造企業検索'), notice(),
+    el('p', '', '公的データの自動取得は利用条件確認後に段階実装します。現在はこのブラウザに登録した工場を検索できます。'));
+  const search = el('input', 'input');
+  search.placeholder = '企業名・加工技術・製造品目で検索';
+  search.setAttribute('aria-label', '企業名・加工技術・製造品目で検索');
+  const list = el('div', 'card-grid');
+  const draw = () => {
+    list.replaceChildren();
+    const q = search.value.trim();
+    const found = loadFactories().filter((f) => !q || f.name.includes(q) || f.technology.includes(q) || f.products.includes(q) || f.region.includes(q) || f.equipment.includes(q));
+    for (const factory of found) {
+      const card = el('article', 'card');
+      card.append(el('h3', '', factory.name),
+        el('p', '', `所在地：${factory.region || '未掲載'}／加工技術：${factory.technology}`),
+        el('p', '', `製造品目：${factory.products || '未掲載'}／設備：${factory.equipment || '未掲載'}`),
+        el('p', 'meta', `確認状況：${factory.status}／出典：企業自己申告（このブラウザ内）`));
+      if (factory.website) {
+        const link = el('a', 'button secondary', '公式サイト');
+        link.href = factory.website; link.target = '_blank'; link.rel = 'noopener noreferrer';
+        card.append(link);
+      }
+      list.append(card);
+    }
+    if (!found.length) list.append(el('p', '', '該当する工場がありません。企業登録から登録できます。'));
+  };
+  search.addEventListener('input', draw);
+  draw();
+  page.append(search, list);
+  root.replaceChildren(page);
+}
+
+function renderTechnologies(): void {
+  const page = el('section', '');
+  page.append(el('h1', '', '加工技術データベース'), notice());
+  const grid = el('div', 'card-grid');
+  const factories = loadFactories();
+  for (const tech of TECHNOLOGIES) {
+    const card = el('article', 'card');
+    const count = factories.filter((f) => f.technology === tech).length;
+    card.append(el('h3', '', tech), el('p', '', `登録工場：${count}件（このブラウザ内）`));
+    grid.append(card);
+  }
+  page.append(grid);
+  root.replaceChildren(page);
+}
+
+function renderRegions(): void {
+  const page = el('section', '');
+  page.append(el('h1', '', '地域別産業情報'), notice());
+  const search = el('input', 'input');
+  search.placeholder = '都道府県名で検索';
+  search.setAttribute('aria-label', '都道府県名で検索');
+  const list = el('div', 'card-grid');
+  const factories = loadFactories();
+  const draw = () => {
+    list.replaceChildren();
+    for (const pref of PREFECTURES.filter((p) => p.includes(search.value.trim()))) {
+      const card = el('article', 'card');
+      const count = factories.filter((f) => f.region.includes(pref)).length;
+      card.append(el('h3', '', pref), el('p', '', `登録工場：${count}件（このブラウザ内）／産業統計：未取得`));
+      list.append(card);
+    }
+    if (!list.children.length) list.append(el('p', '', '該当する都道府県がありません。'));
+  };
+  search.addEventListener('input', draw);
+  draw();
+  page.append(search, list);
+  root.replaceChildren(page);
+}
+
+function renderRegister(): void {
+  const page = el('section', '');
+  page.append(el('h1', '', '企業プロフィール登録'), notice(),
+    el('p', '', '登録情報はこのブラウザ内に保存され、確認状況は「企業自己申告・未確認」となります。公開を希望しない設備情報・生産能力は登録しないでください。設計図面や機密仕様書は登録しないでください。'));
+  const form = el('form', 'form');
+  const name = el('input', 'input'); name.required = true; name.placeholder = '企業名・工場名';
+  const region = el('input', 'input'); region.placeholder = '所在地（都道府県・市区町村）';
+  const technology = el('select', 'input');
+  for (const t of TECHNOLOGIES) { const opt = el('option', '', t); opt.value = t; technology.append(opt); }
+  const products = el('input', 'input'); products.placeholder = '製造品目・対応素材';
+  const equipment = el('input', 'input'); equipment.placeholder = '保有設備（公開可能な範囲）';
+  const website = el('input', 'input'); website.type = 'url'; website.placeholder = '公式サイトURL';
+  const submit = el('button', 'button', '登録する'); submit.type = 'submit';
+  const message = el('p', 'meta', '');
+  form.append(name, region, technology, products, equipment, website, submit, message);
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const factories = loadFactories();
+    factories.unshift({ name: name.value.trim(), region: region.value.trim(), technology: technology.value, products: products.value.trim(), equipment: equipment.value.trim(), website: website.value.trim(), status: '企業自己申告・未確認' });
+    localStorage.setItem('japan-industry-link:factories', JSON.stringify(factories));
+    message.textContent = '登録しました。全国工場検索で確認できます。';
+    form.reset();
+  });
+  page.append(form);
+  root.replaceChildren(page);
+}
+
+interface RequestItem { kind: string; title: string; region: string; condition: string }
+function renderRequests(): void {
+  const page = el('section', '');
+  page.append(el('h1', '', '製造委託・加工委託募集'), notice(),
+    el('p', '', '製造・加工の委託先、部品・素材の供給先、共同生産・技術提携の募集を登録できます。機密資料はここに登録しないでください。登録内容はこのブラウザ内に保存されます。'));
+  const key = 'japan-industry-link:requests';
+  let items: RequestItem[] = [];
+  try { items = JSON.parse(localStorage.getItem(key) ?? '[]') as RequestItem[]; } catch { items = []; }
+  const card = el('div', 'card');
+  const draw = () => {
+    card.replaceChildren();
+    if (!items.length) card.append(el('p', '', '募集はまだありません。'));
+    for (const item of items) {
+      const row = el('div', 'row task-row');
+      const del = el('button', 'button secondary', '削除');
+      del.type = 'button';
+      del.addEventListener('click', () => {
+        if (!window.confirm(`「${item.title}」を削除しますか？`)) return;
+        items = items.filter((x) => x !== item);
+        localStorage.setItem(key, JSON.stringify(items));
+        draw();
+      });
+      row.append(el('span', '', `${item.kind}／${item.title}／希望地域：${item.region || '未入力'}／条件：${item.condition || '未入力'}`), del);
+      card.append(row);
+    }
+  };
+  draw();
+  const form = el('form', 'row');
+  const kind = el('select', 'input inline-input');
+  for (const k of ['製造委託','加工委託','部品供給','素材供給','OEM・ODM','共同生産','技術提携','共同研究','その他']) {
+    const opt = el('option', '', k); opt.value = k; kind.append(opt);
+  }
+  const title = el('input', 'input'); title.required = true; title.placeholder = '募集内容';
+  const region = el('input', 'input'); region.placeholder = '希望地域';
+  const condition = el('input', 'input'); condition.placeholder = '数量・素材・納期などの条件';
+  const add = el('button', 'button secondary', '登録'); add.type = 'submit';
+  form.append(kind, title, region, condition, add);
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    items.push({ kind: kind.value, title: title.value.trim(), region: region.value.trim(), condition: condition.value.trim() });
+    localStorage.setItem(key, JSON.stringify(items));
+    draw();
+    form.reset();
+  });
+  page.append(card, form);
+  root.replaceChildren(page);
+}
+
+function renderSources(): void {
+  const page = el('section', '');
+  page.append(el('h1', '', 'データソース・更新状況'), notice(),
+    el('p', '', '経済産業省、中小企業庁、e-Stat、gBizINFO、法人番号公表サイト、工業統計、J-PlatPat、NEDO、JETRO、J-GoodTech、自治体オープンデータを優先して調査します。利用条件が確認できないデータは本番公開に使用しません。無断スクレイピングは禁止します。'),
+    sourceCards());
+  root.replaceChildren(page);
+}
+
+function renderAbout(): void {
+  const page = el('section', '');
+  page.append(el('h1', '', '運用方針'),
+    el('p', 'lead', '開発・運用は完全無料です。有料API・従量課金・自動アップグレード・自動チャージ・クレジットカード登録が必要な構成は採用しません。無料枠を超えた場合は処理を停止・制限します。'),
+    el('p', '', 'AIは検索・整理の補助に限定します。実在しない企業・設備・技術を生成せず、製造可否・品質・納期・価格を保証しません。機密図面や非公開情報を外部AIへ送信しません。'),
+    el('p', '', '在庫・供給能力・稼働状況は更新日時を表示し、古い情報を現在の状況として扱いません。'));
+  root.replaceChildren(page);
+}
+
+function route(): void {
+  const hash = location.hash;
+  if (hash.startsWith('#/search')) renderSearch();
+  else if (hash.startsWith('#/technologies')) renderTechnologies();
+  else if (hash.startsWith('#/regions')) renderRegions();
+  else if (hash.startsWith('#/register')) renderRegister();
+  else if (hash.startsWith('#/requests')) renderRequests();
+  else if (hash.startsWith('#/sources')) renderSources();
+  else if (hash.startsWith('#/about')) renderAbout();
+  else renderHome();
+  window.scrollTo(0, 0);
+}
+
+window.addEventListener('hashchange', route);
+route();
