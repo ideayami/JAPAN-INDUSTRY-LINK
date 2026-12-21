@@ -18,7 +18,7 @@ test('実データ件数が一致する', () => {
   let rows = 0;
   for (const part of stats.parts) rows += JSON.parse(readFileSync(new URL(`../public/data/${part}`, import.meta.url), 'utf8')).rows.length;
   assert.equal(rows, stats.total);
-  assert.ok(stats.indicators.length >= 18);
+  assert.ok(stats.indicators.length >= 25);
   const fac = JSON.parse(readFileSync(new URL('../public/data/facilities.json', import.meta.url), 'utf8'));
   assert.ok(fac.items.length >= 200);
 });
@@ -27,4 +27,6 @@ test('工場検索に公開データと地図リンクがある', () => {
   assert.match(main, /openstreetmap\.org/);
   assert.match(main, /前回調査との比較/);
   assert.match(main, /CSVで保存/);
+  assert.match(main, /並び順：名称順/);
+  assert.match(main, /単純集計/);
 });

@@ -121,13 +121,18 @@ function renderHome(): void {
 async function renderSearch(): Promise<void> {
   const page = el('section', '');
   page.append(el('h1', '', '全国工場・製造企業検索'), notice(),
-    el('p', '', '公開データ（Wikidata、CC0）の工場・造船所・製鉄所・醸造所等203件と、このブラウザに登録した工場をまとめて検索できます。都道府県別の公式統計18指標・10,152件は実データページで確認できます。設備・生産能力の情報は公開データに含まれず、企業自己申告とは区別して表示します。'));
+    el('p', '', '公開データ（Wikidata、CC0）の工場・造船所・製鉄所・醸造所等203件と、このブラウザに登録した工場をまとめて検索できます。都道府県別の公式統計25指標・12,361件は実データページで確認できます。設備・生産能力の情報は公開データに含まれず、企業自己申告とは区別して表示します。'));
   const search = el('input', 'input');
   search.placeholder = '企業名・分類・所在地・加工技術・製造品目で検索';
   search.setAttribute('aria-label', '企業名・分類・所在地・加工技術・製造品目で検索');
   const catSel = el('select', 'input');
   catSel.setAttribute('aria-label', '分類で絞り込み');
   const allOpt = el('option', '', 'すべての分類'); allOpt.value = ''; catSel.append(allOpt);
+  const sortSel = el('select', 'input');
+  sortSel.setAttribute('aria-label', '並び順');
+  for (const [v, label] of [['name', '並び順：名称順'], ['category', '並び順：分類順'], ['address', '並び順：所在地順']] as Array<[string, string]>) {
+    const o = el('option', '', label); o.value = v; sortSel.append(o);
+  }
   const count = el('p', 'meta', '公開データを読み込んでいます…');
   const list = el('div', 'card-grid');
   let facItems: NonNullable<FacilitiesFile['items']> = [];
@@ -136,7 +141,8 @@ async function renderSearch(): Promise<void> {
     list.replaceChildren();
     const q = search.value.trim();
     const local = loadFactories().filter((f) => !catSel.value && (!q || f.name.includes(q) || f.technology.includes(q) || f.products.includes(q) || f.region.includes(q) || f.equipment.includes(q)));
-    const pub = facItems.filter((i) => (!catSel.value || i.category === catSel.value) && (!q || i.name.includes(q) || i.category.includes(q) || i.address.includes(q)));
+    const pub = facItems.filter((i) => (!catSel.value || i.category === catSel.value) && (!q || i.name.includes(q) || i.category.includes(q) || i.address.includes(q)))
+      .sort((a, b) => sortSel.value === 'category' ? a.category.localeCompare(b.category, 'ja') || a.name.localeCompare(b.name, 'ja') : sortSel.value === 'address' ? a.address.localeCompare(b.address, 'ja') || a.name.localeCompare(b.name, 'ja') : a.name.localeCompare(b.name, 'ja'));
     count.textContent = `公開データ ${pub.length.toLocaleString('ja-JP')}件（全${facItems.length.toLocaleString('ja-JP')}件）／このブラウザの登録 ${local.length}件${facMeta ? `／${facMeta}` : ''}`;
     for (const factory of local) {
       const card = el('article', 'card');
@@ -172,7 +178,8 @@ async function renderSearch(): Promise<void> {
   };
   search.addEventListener('input', draw);
   catSel.addEventListener('change', draw);
-  page.append(search, catSel, count, list);
+  sortSel.addEventListener('change', draw);
+  page.append(search, catSel, sortSel, count, list);
   root.replaceChildren(page);
   draw();
   try {
@@ -219,7 +226,7 @@ function renderTechnologies(): void {
 async function renderRegions(): Promise<void> {
   const page = el('section', '');
   page.append(el('h1', '', '地域別産業情報'), notice(),
-    el('p', '', '都道府県別の製造業事業所数・製造品出荷額等は、総務省統計局「統計ダッシュボード」の公式統計（取得日：2026-12-20、公共データ利用規約PDL1.0）を表示します。詳細は実データページで確認できます。'));
+    el('p', '', '都道府県別の製造業事業所数・製造品出荷額等は、総務省統計局「統計ダッシュボード」の公式統計（取得日：2026-12-21、公共データ利用規約PDL1.0）を表示します。詳細は実データページで確認できます。'));
   const search = el('input', 'input');
   search.placeholder = '都道府県名で検索';
   search.setAttribute('aria-label', '都道府県名で検索');
@@ -247,7 +254,7 @@ async function renderRegions(): Promise<void> {
       card.append(el('h3', '', pref),
         el('p', '', stats.get(pref) ?? '産業統計：この都道府県の最新値は統計データに掲載がありません（実データページで確認）'),
         el('p', '', `登録工場：${count}件（このブラウザ内）`),
-        el('p', 'meta', '出典：総務省統計局 統計ダッシュボード／確認日：2026-12-20／確認状態：公式情報で確認'));
+        el('p', 'meta', '出典：総務省統計局 統計ダッシュボード／確認日：2026-12-21／確認状態：公式情報で確認'));
       list.append(card);
     }
     if (!list.children.length) list.append(el('p', '', '該当する都道府県がありません。'));
@@ -420,7 +427,9 @@ async function renderData(): Promise<void> {
         a.click();
         URL.revokeObjectURL(a.href);
       });
-      tableBox.replaceChildren(el('p','meta',`${rows.length}件を表示（全${statsRows.length.toLocaleString('ja-JP')}件）。比較は同じ都道府県・指標の直近の前回掲載値との差です。`), csvBtn, table);
+      const vals = rows.map(r => r[3]);
+      const summary = vals.length ? `平均 ${(vals.reduce((a,b)=>a+b,0)/vals.length).toLocaleString('ja-JP',{maximumFractionDigits:1})} ${rows[0]?.[4] ?? ''}／最大 ${Math.max(...vals).toLocaleString('ja-JP')}／最小 ${Math.min(...vals).toLocaleString('ja-JP')}（表示中の都道府県の単純集計。率・平均価格などの合計は意味を持たないため平均のみ示します）` : '';
+      tableBox.replaceChildren(el('p','meta',`${rows.length}件を表示（全${statsRows.length.toLocaleString('ja-JP')}件）。${summary}。比較は同じ都道府県・指標の直近の前回掲載値との差です。`), csvBtn, table);
     };
     indSel.addEventListener('change', () => { drawYears(); draw(); });
     yearSel.addEventListener('change', draw);
