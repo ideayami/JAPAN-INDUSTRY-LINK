@@ -30,3 +30,12 @@ test('工場検索に公開データと地図リンクがある', () => {
   assert.match(main, /並び順：名称順/);
   assert.match(main, /単純集計/);
 });
+test('検索連携と登録管理がある', () => {
+  assert.match(main, /AND検索/);
+  assert.match(main, /公式サイト掲載ありのみ/);
+  assert.match(main, /検索結果をCSVで保存/);
+  assert.match(main, /この技術で工場を探す/);
+  assert.match(main, /この地域の工場を探す/);
+  assert.match(main, /registeredAt/);
+  assert.match(main, /このブラウザの登録工場/);
+});
