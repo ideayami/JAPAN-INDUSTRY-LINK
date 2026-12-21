@@ -22,3 +22,9 @@ test('実データ件数が一致する', () => {
   const fac = JSON.parse(readFileSync(new URL('../public/data/facilities.json', import.meta.url), 'utf8'));
   assert.ok(fac.items.length >= 200);
 });
+test('工場検索に公開データと地図リンクがある', () => {
+  assert.match(main, /data\/facilities\.json/);
+  assert.match(main, /openstreetmap\.org/);
+  assert.match(main, /前回調査との比較/);
+  assert.match(main, /CSVで保存/);
+});

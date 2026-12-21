@@ -118,19 +118,27 @@ function renderHome(): void {
   root.replaceChildren(page);
 }
 
-function renderSearch(): void {
+async function renderSearch(): Promise<void> {
   const page = el('section', '');
   page.append(el('h1', '', '全国工場・製造企業検索'), notice(),
-    el('p', '', '実データページでは、公式統計18指標・10,152件（製造業事業所数・製造品出荷額等・付加価値額・従業者数・工業用水量・工業地域面積など）と公開データの工場等203件を検索できます。このページでは、このブラウザに登録した工場を検索できます。'));
+    el('p', '', '公開データ（Wikidata、CC0）の工場・造船所・製鉄所・醸造所等203件と、このブラウザに登録した工場をまとめて検索できます。都道府県別の公式統計18指標・10,152件は実データページで確認できます。設備・生産能力の情報は公開データに含まれず、企業自己申告とは区別して表示します。'));
   const search = el('input', 'input');
-  search.placeholder = '企業名・加工技術・製造品目で検索';
-  search.setAttribute('aria-label', '企業名・加工技術・製造品目で検索');
+  search.placeholder = '企業名・分類・所在地・加工技術・製造品目で検索';
+  search.setAttribute('aria-label', '企業名・分類・所在地・加工技術・製造品目で検索');
+  const catSel = el('select', 'input');
+  catSel.setAttribute('aria-label', '分類で絞り込み');
+  const allOpt = el('option', '', 'すべての分類'); allOpt.value = ''; catSel.append(allOpt);
+  const count = el('p', 'meta', '公開データを読み込んでいます…');
   const list = el('div', 'card-grid');
+  let facItems: NonNullable<FacilitiesFile['items']> = [];
+  let facMeta = '';
   const draw = () => {
     list.replaceChildren();
     const q = search.value.trim();
-    const found = loadFactories().filter((f) => !q || f.name.includes(q) || f.technology.includes(q) || f.products.includes(q) || f.region.includes(q) || f.equipment.includes(q));
-    for (const factory of found) {
+    const local = loadFactories().filter((f) => !catSel.value && (!q || f.name.includes(q) || f.technology.includes(q) || f.products.includes(q) || f.region.includes(q) || f.equipment.includes(q)));
+    const pub = facItems.filter((i) => (!catSel.value || i.category === catSel.value) && (!q || i.name.includes(q) || i.category.includes(q) || i.address.includes(q)));
+    count.textContent = `公開データ ${pub.length.toLocaleString('ja-JP')}件（全${facItems.length.toLocaleString('ja-JP')}件）／このブラウザの登録 ${local.length}件${facMeta ? `／${facMeta}` : ''}`;
+    for (const factory of local) {
       const card = el('article', 'card');
       card.append(el('h3', '', factory.name),
         el('p', '', `所在地：${factory.region || '未掲載'}／加工技術：${factory.technology}`),
@@ -143,12 +151,46 @@ function renderSearch(): void {
       }
       list.append(card);
     }
-    if (!found.length) list.append(el('p', '', '該当する工場がありません。企業登録から登録できます。'));
+    for (const item of pub.slice(0, 100)) {
+      const card = el('article', 'card');
+      card.append(el('h3', '', item.name),
+        el('p', '', `分類：${item.category}／所在地：${item.address || '未確認（座標のみ掲載）'}`),
+        el('p', 'meta', '確認状況：公開データ掲載（設備・生産能力は未掲載）／出典：Wikidata（CC0 1.0）／取得日：2026-12-20'));
+      const map = el('a', 'button secondary', '地図で開く');
+      map.href = `https://www.openstreetmap.org/?mlat=${item.lat}&mlon=${item.lon}#map=15/${item.lat}/${item.lon}`;
+      map.target = '_blank'; map.rel = 'noopener noreferrer';
+      card.append(map);
+      if (item.website) {
+        const link = el('a', 'button secondary', '公式サイト');
+        link.href = item.website; link.target = '_blank'; link.rel = 'noopener noreferrer';
+        card.append(link);
+      }
+      list.append(card);
+    }
+    if (pub.length > 100) list.append(el('p', 'meta', `公開データは先頭100件を表示しています（該当${pub.length.toLocaleString('ja-JP')}件）。キーワードや分類で絞り込んでください。`));
+    if (!local.length && !pub.length) list.append(el('p', '', '該当する工場がありません。企業登録から登録できます。'));
   };
   search.addEventListener('input', draw);
-  draw();
-  page.append(search, list);
+  catSel.addEventListener('change', draw);
+  page.append(search, catSel, count, list);
   root.replaceChildren(page);
+  draw();
+  try {
+    const res = await fetch('data/facilities.json');
+    if (!res.ok) throw new Error(String(res.status));
+    const data = (await res.json()) as FacilitiesFile;
+    if (!data.items && data.parts) { data.items = []; for (const part of data.parts) { const pr = await fetch(`data/${part}`); const pj = (await pr.json()) as {items: NonNullable<FacilitiesFile['items']>}; data.items.push(...pj.items); } }
+    facItems = data.items ?? [];
+    facMeta = `出典：${data.source}／取得日：${data.retrievedAt}`;
+    const cats = [...new Set(facItems.map((i) => i.category))].sort();
+    for (const c of cats) {
+      const n = facItems.filter((i) => i.category === c).length;
+      const o = el('option', '', `${c}（${n}件）`); o.value = c; catSel.append(o);
+    }
+  } catch {
+    facMeta = '公開データの読み込みに失敗しました（このブラウザの登録のみ表示）';
+  }
+  draw();
 }
 
 function renderTechnologies(): void {
@@ -338,20 +380,47 @@ async function renderData(): Promise<void> {
       const years = [...new Set(statsRows.filter(r => r[1] === indSel.value).map(r => r[2]))].sort((a,b)=>b-a);
       yearSel.replaceChildren(...years.map(y => { const o = el('option','',`${y}年`); o.value = String(y); return o; }));
     };
+    const prevOf = (pref: string, year: number): [number, number] | null => {
+      const cands = statsRows.filter(r => r[0] === pref && r[1] === indSel.value && r[2] < year).sort((a,b)=>b[2]-a[2]);
+      const first = cands[0];
+      return first ? [first[2], first[3]] : null;
+    };
     const draw = () => {
       const q = search.value.trim();
       const rows = statsRows.filter(r => r[1] === indSel.value && r[2] === Number(yearSel.value) && (!q || r[0].includes(q)))
         .sort((a,b)=>b[3]-a[3]);
       const table = el('table', 'data-table');
       const head = el('tr','');
-      for (const h of ['順位','都道府県','指標','年','値']) head.append(el('th','',h));
+      for (const h of ['順位','都道府県','指標','年','値','前回調査との比較']) head.append(el('th','',h));
       table.append(head);
       rows.forEach((r, idx) => {
         const tr = el('tr','');
-        tr.append(el('td','',String(idx+1)), el('td','',r[0]), el('td','',r[1]), el('td','',String(r[2])), el('td','',`${r[3].toLocaleString('ja-JP')} ${r[4]}`));
+        const prev = prevOf(r[0], r[2]);
+        let cmp = '比較できる前回値なし';
+        if (prev) {
+          const diff = r[3] - prev[1];
+          const pct = prev[1] !== 0 ? `（${diff >= 0 ? '+' : ''}${(diff / Math.abs(prev[1]) * 100).toFixed(1)}%）` : '';
+          cmp = `${prev[0]}年比 ${diff >= 0 ? '+' : ''}${diff.toLocaleString('ja-JP')} ${r[4]}${pct}`;
+        }
+        tr.append(el('td','',String(idx+1)), el('td','',r[0]), el('td','',r[1]), el('td','',String(r[2])), el('td','',`${r[3].toLocaleString('ja-JP')} ${r[4]}`), el('td','',cmp));
         table.append(tr);
       });
-      tableBox.replaceChildren(el('p','meta',`${rows.length}件を表示（全${statsRows.length.toLocaleString('ja-JP')}件）`), table);
+      const csvBtn = el('button','button secondary','表示中をCSVで保存');
+      csvBtn.type = 'button';
+      csvBtn.addEventListener('click', () => {
+        const lines = ['都道府県,指標,年,値,単位,前回年,前回値,出典,取得日'];
+        for (const r of rows) {
+          const prev = prevOf(r[0], r[2]);
+          lines.push([r[0], r[1], r[2], r[3], r[4], prev ? prev[0] : '', prev ? prev[1] : '', data.source, data.retrievedAt].join(','));
+        }
+        const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8' });
+        const a = el('a','');
+        a.href = URL.createObjectURL(blob);
+        a.download = `japan-industry-link_${indSel.value}_${yearSel.value}.csv`;
+        a.click();
+        URL.revokeObjectURL(a.href);
+      });
+      tableBox.replaceChildren(el('p','meta',`${rows.length}件を表示（全${statsRows.length.toLocaleString('ja-JP')}件）。比較は同じ都道府県・指標の直近の前回掲載値との差です。`), csvBtn, table);
     };
     indSel.addEventListener('change', () => { drawYears(); draw(); });
     yearSel.addEventListener('change', draw);
@@ -374,7 +443,7 @@ async function renderData(): Promise<void> {
     const cats = [...new Set(facItems.map(i => i.category))].sort();
     const catSel = el('select','input');
     const all = el('option','','すべての分類'); all.value=''; catSel.append(all);
-    for (const c of cats) { const o = el('option','',c); o.value=c; catSel.append(o); }
+    for (const c of cats) { const n = facItems.filter(i => i.category===c).length; const o = el('option','',`${c}（${n}件）`); o.value=c; catSel.append(o); }
     const search = el('input','input'); search.placeholder='名称・住所で検索';
     const list = el('div','card-grid');
     const count = el('p','meta','');
@@ -386,7 +455,10 @@ async function renderData(): Promise<void> {
         const card = el('article','card');
         card.append(el('h3','',i.name), el('p','',`分類：${i.category}`),
           el('p','',`住所：${i.address || '未確認'}`),
-          el('p','meta',`位置：${i.lat.toFixed(5)}, ${i.lon.toFixed(5)}`));
+          el('p','meta',`位置：${i.lat.toFixed(5)}, ${i.lon.toFixed(5)}／確認状況：公開データ掲載（設備・生産能力は未掲載）`));
+        const map = el('a','button secondary','地図で開く');
+        map.href = `https://www.openstreetmap.org/?mlat=${i.lat}&mlon=${i.lon}#map=15/${i.lat}/${i.lon}`;
+        map.target='_blank'; map.rel='noopener noreferrer'; card.append(map);
         if (i.website) { const a = el('a','button secondary','公式サイト'); a.href=i.website; a.target='_blank'; a.rel='noopener noreferrer'; card.append(a); }
         return card;
       }));
@@ -406,7 +478,7 @@ async function renderData(): Promise<void> {
 
 function route(): void {
   const hash = location.hash;
-  if (hash.startsWith('#/search')) renderSearch();
+  if (hash.startsWith('#/search')) void renderSearch();
   else if (hash.startsWith('#/technologies')) renderTechnologies();
   else if (hash.startsWith('#/regions')) void renderRegions();
   else if (hash.startsWith('#/register')) renderRegister();
