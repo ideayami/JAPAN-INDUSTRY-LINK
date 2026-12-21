@@ -37,7 +37,18 @@ const SOURCES = [
   { name: 'gBizINFO', url: 'https://info.gbiz.go.jp/', note: '経済産業省の法人情報サイト。法人の基本情報・補助金・特許などの公開情報を検索できます。' },
 ];
 
-interface Factory { name: string; region: string; technology: string; products: string; equipment: string; website: string; status: string }
+interface Factory { name: string; region: string; technology: string; products: string; equipment: string; website: string; status: string; registeredAt?: string }
+
+function hashParam(name: string): string {
+  const q = location.hash.split('?')[1] ?? '';
+  return new URLSearchParams(q).get(name) ?? '';
+}
+function matchesQuery(haystack: string, query: string): boolean {
+  const norm = (s: string) => s.normalize('NFKC').toLowerCase();
+  const terms = norm(query).split(/\s+/).filter(Boolean);
+  const target = norm(haystack);
+  return terms.every((t) => target.includes(t));
+}
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text = ''): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
@@ -123,8 +134,15 @@ async function renderSearch(): Promise<void> {
   page.append(el('h1', '', '全国工場・製造企業検索'), notice(),
     el('p', '', '公開データ（Wikidata、CC0）の工場・造船所・製鉄所・醸造所等203件と、このブラウザに登録した工場をまとめて検索できます。都道府県別の公式統計25指標・12,361件は実データページで確認できます。設備・生産能力の情報は公開データに含まれず、企業自己申告とは区別して表示します。'));
   const search = el('input', 'input');
-  search.placeholder = '企業名・分類・所在地・加工技術・製造品目で検索';
-  search.setAttribute('aria-label', '企業名・分類・所在地・加工技術・製造品目で検索');
+  search.placeholder = '企業名・分類・所在地・加工技術・製造品目で検索（空白区切りでAND検索）';
+  search.setAttribute('aria-label', '企業名・分類・所在地・加工技術・製造品目で検索（空白区切りでAND検索）');
+  search.value = hashParam('q');
+  const websiteOnlyLabel = el('label', 'meta', '');
+  const websiteOnly = el('input', '');
+  websiteOnly.type = 'checkbox';
+  websiteOnlyLabel.append(websiteOnly, document.createTextNode(' 公式サイト掲載ありのみ'));
+  const csvBtn = el('button', 'button secondary', '検索結果をCSVで保存');
+  csvBtn.type = 'button';
   const catSel = el('select', 'input');
   catSel.setAttribute('aria-label', '分類で絞り込み');
   const allOpt = el('option', '', 'すべての分類'); allOpt.value = ''; catSel.append(allOpt);
@@ -137,19 +155,22 @@ async function renderSearch(): Promise<void> {
   const list = el('div', 'card-grid');
   let facItems: NonNullable<FacilitiesFile['items']> = [];
   let facMeta = '';
+  let lastLocal: Factory[] = [];
+  let lastPub: NonNullable<FacilitiesFile['items']> = [];
   const draw = () => {
     list.replaceChildren();
     const q = search.value.trim();
-    const local = loadFactories().filter((f) => !catSel.value && (!q || f.name.includes(q) || f.technology.includes(q) || f.products.includes(q) || f.region.includes(q) || f.equipment.includes(q)));
-    const pub = facItems.filter((i) => (!catSel.value || i.category === catSel.value) && (!q || i.name.includes(q) || i.category.includes(q) || i.address.includes(q)))
+    const local = loadFactories().filter((f) => !catSel.value && (!websiteOnly.checked || f.website) && matchesQuery(`${f.name} ${f.technology} ${f.products} ${f.region} ${f.equipment}`, q));
+    const pub = facItems.filter((i) => (!catSel.value || i.category === catSel.value) && (!websiteOnly.checked || i.website) && matchesQuery(`${i.name} ${i.category} ${i.address}`, q))
       .sort((a, b) => sortSel.value === 'category' ? a.category.localeCompare(b.category, 'ja') || a.name.localeCompare(b.name, 'ja') : sortSel.value === 'address' ? a.address.localeCompare(b.address, 'ja') || a.name.localeCompare(b.name, 'ja') : a.name.localeCompare(b.name, 'ja'));
+    lastLocal = local; lastPub = pub;
     count.textContent = `公開データ ${pub.length.toLocaleString('ja-JP')}件（全${facItems.length.toLocaleString('ja-JP')}件）／このブラウザの登録 ${local.length}件${facMeta ? `／${facMeta}` : ''}`;
     for (const factory of local) {
       const card = el('article', 'card');
       card.append(el('h3', '', factory.name),
         el('p', '', `所在地：${factory.region || '未掲載'}／加工技術：${factory.technology}`),
         el('p', '', `製造品目：${factory.products || '未掲載'}／設備：${factory.equipment || '未掲載'}`),
-        el('p', 'meta', `確認状況：${factory.status}／出典：企業自己申告（このブラウザ内）`));
+        el('p', 'meta', `確認状況：${factory.status}／出典：企業自己申告（このブラウザ内）／登録・更新日：${factory.registeredAt || '未記録（旧登録）'}`));
       if (factory.website) {
         const link = el('a', 'button secondary', '公式サイト');
         link.href = factory.website; link.target = '_blank'; link.rel = 'noopener noreferrer';
@@ -179,7 +200,20 @@ async function renderSearch(): Promise<void> {
   search.addEventListener('input', draw);
   catSel.addEventListener('change', draw);
   sortSel.addEventListener('change', draw);
-  page.append(search, catSel, sortSel, count, list);
+  websiteOnly.addEventListener('change', draw);
+  csvBtn.addEventListener('click', () => {
+    const esc = (v: string) => `"${v.replace(/"/g, '""')}"`;
+    const lines = ['種別,名称,分類・加工技術,所在地,公式サイト,出典,確認状況,取得・登録日'];
+    for (const f of lastLocal) lines.push(['このブラウザの登録', f.name, f.technology, f.region, f.website, '企業自己申告（このブラウザ内）', f.status, f.registeredAt || '未記録'].map(esc).join(','));
+    for (const i of lastPub) lines.push(['公開データ', i.name, i.category, i.address, i.website, 'Wikidata（CC0 1.0）', '公開データ掲載（設備・生産能力は未掲載）', '2026-12-20'].map(esc).join(','));
+    const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8' });
+    const a = el('a', '');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'japan-industry-link_search.csv';
+    a.click();
+    URL.revokeObjectURL(a.href);
+  });
+  page.append(search, catSel, sortSel, websiteOnlyLabel, csvBtn, count, list);
   root.replaceChildren(page);
   draw();
   try {
@@ -216,7 +250,9 @@ function renderTechnologies(): void {
       el('p', 'meta', `出典：${TECH_SOURCE.name}ほか公式情報／確認日：2026-12-20／確認状態：公式情報で確認`));
     const link = el('a', 'button secondary', '出典（公式ページ）を開く');
     link.href = TECH_SOURCE.url; link.target = '_blank'; link.rel = 'noopener noreferrer';
-    card.append(link);
+    const searchLink = el('a', 'button secondary', 'この技術で工場を探す');
+    searchLink.href = `#/search?q=${encodeURIComponent(tech)}`;
+    card.append(searchLink, link);
     grid.append(card);
   }
   page.append(grid);
@@ -255,6 +291,9 @@ async function renderRegions(): Promise<void> {
         el('p', '', stats.get(pref) ?? '産業統計：この都道府県の最新値は統計データに掲載がありません（実データページで確認）'),
         el('p', '', `登録工場：${count}件（このブラウザ内）`),
         el('p', 'meta', '出典：総務省統計局 統計ダッシュボード／確認日：2026-12-21／確認状態：公式情報で確認'));
+      const searchLink = el('a', 'button secondary', 'この地域の工場を探す');
+      searchLink.href = `#/search?q=${encodeURIComponent(pref)}`;
+      card.append(searchLink);
       list.append(card);
     }
     if (!list.children.length) list.append(el('p', '', '該当する都道府県がありません。'));
@@ -283,12 +322,34 @@ function renderRegister(): void {
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     const factories = loadFactories();
-    factories.unshift({ name: name.value.trim(), region: region.value.trim(), technology: technology.value, products: products.value.trim(), equipment: equipment.value.trim(), website: website.value.trim(), status: '企業自己申告・未確認' });
+    factories.unshift({ name: name.value.trim(), region: region.value.trim(), technology: technology.value, products: products.value.trim(), equipment: equipment.value.trim(), website: website.value.trim(), status: '企業自己申告・未確認', registeredAt: new Date().toLocaleDateString('ja-JP') });
     localStorage.setItem('japan-industry-link:factories', JSON.stringify(factories));
     message.textContent = '登録しました。全国工場検索で確認できます。';
     form.reset();
+    drawRegistered();
   });
-  page.append(form);
+  const registeredBox = el('div', 'card');
+  const drawRegistered = () => {
+    const factories = loadFactories();
+    registeredBox.replaceChildren(el('h2', '', `このブラウザの登録工場（${factories.length}件）`));
+    if (!factories.length) registeredBox.append(el('p', '', '登録はまだありません。'));
+    factories.forEach((factory, index) => {
+      const row = el('div', 'row task-row');
+      const del = el('button', 'button secondary', '削除');
+      del.type = 'button';
+      del.addEventListener('click', () => {
+        if (!window.confirm(`「${factory.name}」を削除しますか？`)) return;
+        const next = loadFactories();
+        next.splice(index, 1);
+        localStorage.setItem('japan-industry-link:factories', JSON.stringify(next));
+        drawRegistered();
+      });
+      row.append(el('span', '', `${factory.name}／${factory.technology}／${factory.region || '所在地未入力'}／登録・更新日：${factory.registeredAt || '未記録（旧登録）'}／確認状況：${factory.status}`), del);
+      registeredBox.append(row);
+    });
+  };
+  drawRegistered();
+  page.append(form, registeredBox);
   root.replaceChildren(page);
 }
 
