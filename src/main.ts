@@ -106,9 +106,12 @@ function sourceCards(): HTMLElement {
   return grid;
 }
 
-function renderHome(): void {
+async function renderHome(): Promise<void> {
   const page = el('section', '');
   page.append(el('h1', '', '日本全国の工場・製造企業・加工技術'), notice());
+  const overview = el('div', '');
+  overview.append(el('p', 'meta', '実データの概況を読み込んでいます…'));
+  page.append(el('h2', '', '実データの概況'), overview);
   const grid = el('div', 'card-grid');
   const cards: Array<[string, string, string]> = [
     ['全国工場検索', '企業名・地域・加工技術で検索', '#/search'],
@@ -127,6 +130,28 @@ function renderHome(): void {
   }
   page.append(grid);
   root.replaceChildren(page);
+  try {
+    const [facRes, statsRes] = await Promise.all([fetch('data/facilities.json'), fetch('data/statistics.json')]);
+    if (!facRes.ok || !statsRes.ok) throw new Error('fetch failed');
+    const fac = (await facRes.json()) as FacilitiesFile;
+    const stats = (await statsRes.json()) as StatsFile & { total?: number };
+    const items = fac.items ?? [];
+    const cards: Array<[string, string]> = [
+      [`${items.length.toLocaleString('ja-JP')}件`, `公開データの工場・施設（${new Set(items.map((i) => i.category)).size}分類）`],
+      [`${items.filter((i) => i.website).length.toLocaleString('ja-JP')}件`, '公式サイト掲載あり'],
+      [`${stats.indicators.length}指標`, '都道府県別 公式統計'],
+      [`${(stats.total ?? 0).toLocaleString('ja-JP')}件`, '公式統計データ'],
+    ];
+    const statGrid = el('div', 'card-grid');
+    statGrid.append(...cards.map(([value, label]) => {
+      const card = el('article', 'card stat-card');
+      card.append(el('p', 'stat-value', value), el('p', 'stat-label', label));
+      return card;
+    }));
+    overview.replaceChildren(statGrid, el('p', 'meta', `出典：${fac.source}（${fac.license}、取得日：${fac.retrievedAt}）／${stats.source}（${stats.license}、取得日：${stats.retrievedAt}）。設備・生産能力は公開データに含まれません。`));
+  } catch {
+    overview.replaceChildren(el('p', 'meta', '実データの概況を読み込めませんでした。実データページで確認してください。'));
+  }
 }
 
 async function renderSearch(): Promise<void> {
@@ -317,15 +342,30 @@ function renderRegister(): void {
   const equipment = el('input', 'input'); equipment.placeholder = '保有設備（公開可能な範囲）';
   const website = el('input', 'input'); website.type = 'url'; website.placeholder = '公式サイトURL';
   const submit = el('button', 'button', '登録する'); submit.type = 'submit';
+  const cancelEdit = el('button', 'button secondary', '編集をやめる'); cancelEdit.type = 'button'; cancelEdit.hidden = true;
   const message = el('p', 'meta', '');
-  form.append(name, region, technology, products, equipment, website, submit, message);
+  let editingIndex = -1;
+  const resetForm = () => {
+    editingIndex = -1;
+    submit.textContent = '登録する';
+    cancelEdit.hidden = true;
+    form.reset();
+  };
+  cancelEdit.addEventListener('click', () => { resetForm(); message.textContent = ''; });
+  form.append(name, region, technology, products, equipment, website, submit, cancelEdit, message);
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     const factories = loadFactories();
-    factories.unshift({ name: name.value.trim(), region: region.value.trim(), technology: technology.value, products: products.value.trim(), equipment: equipment.value.trim(), website: website.value.trim(), status: '企業自己申告・未確認', registeredAt: new Date().toLocaleDateString('ja-JP') });
+    const entry: Factory = { name: name.value.trim(), region: region.value.trim(), technology: technology.value, products: products.value.trim(), equipment: equipment.value.trim(), website: website.value.trim(), status: '企業自己申告・未確認', registeredAt: new Date().toLocaleDateString('ja-JP') };
+    if (editingIndex >= 0 && factories[editingIndex]) {
+      factories[editingIndex] = entry;
+      message.textContent = '更新しました。登録・更新日を本日に変更し、確認状況は「企業自己申告・未確認」のままです。';
+    } else {
+      factories.unshift(entry);
+      message.textContent = '登録しました。全国工場検索で確認できます。';
+    }
     localStorage.setItem('japan-industry-link:factories', JSON.stringify(factories));
-    message.textContent = '登録しました。全国工場検索で確認できます。';
-    form.reset();
+    resetForm();
     drawRegistered();
   });
   const registeredBox = el('div', 'card');
@@ -335,6 +375,22 @@ function renderRegister(): void {
     if (!factories.length) registeredBox.append(el('p', '', '登録はまだありません。'));
     factories.forEach((factory, index) => {
       const row = el('div', 'row task-row');
+      const edit = el('button', 'button secondary', '編集');
+      edit.type = 'button';
+      edit.addEventListener('click', () => {
+        editingIndex = index;
+        name.value = factory.name;
+        region.value = factory.region;
+        technology.value = factory.technology;
+        products.value = factory.products;
+        equipment.value = factory.equipment;
+        website.value = factory.website;
+        submit.textContent = '更新する';
+        cancelEdit.hidden = false;
+        message.textContent = `「${factory.name}」を編集中です。`;
+        form.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        name.focus();
+      });
       const del = el('button', 'button secondary', '削除');
       del.type = 'button';
       del.addEventListener('click', () => {
@@ -342,9 +398,10 @@ function renderRegister(): void {
         const next = loadFactories();
         next.splice(index, 1);
         localStorage.setItem('japan-industry-link:factories', JSON.stringify(next));
+        resetForm();
         drawRegistered();
       });
-      row.append(el('span', '', `${factory.name}／${factory.technology}／${factory.region || '所在地未入力'}／登録・更新日：${factory.registeredAt || '未記録（旧登録）'}／確認状況：${factory.status}`), del);
+      row.append(el('span', '', `${factory.name}／${factory.technology}／${factory.region || '所在地未入力'}／登録・更新日：${factory.registeredAt || '未記録（旧登録）'}／確認状況：${factory.status}`), edit, del);
       registeredBox.append(row);
     });
   };
@@ -353,7 +410,8 @@ function renderRegister(): void {
   root.replaceChildren(page);
 }
 
-interface RequestItem { kind: string; title: string; region: string; condition: string }
+interface RequestItem { kind: string; title: string; region: string; condition: string; registeredAt?: string }
+const REQUEST_KINDS = ['製造委託','加工委託','部品供給','素材供給','OEM・ODM','共同生産','技術提携','共同研究','その他'];
 function renderRequests(): void {
   const page = el('section', '');
   page.append(el('h1', '', '製造委託・加工委託募集'), notice(),
@@ -361,11 +419,23 @@ function renderRequests(): void {
   const key = 'japan-industry-link:requests';
   let items: RequestItem[] = [];
   try { items = JSON.parse(localStorage.getItem(key) ?? '[]') as RequestItem[]; } catch { items = []; }
+  const reqSearch = el('input', 'input');
+  reqSearch.placeholder = '募集内容・希望地域・条件で検索（空白区切りでAND検索）';
+  reqSearch.setAttribute('aria-label', '募集内容・希望地域・条件で検索（空白区切りでAND検索）');
+  const kindFilter = el('select', 'input');
+  kindFilter.setAttribute('aria-label', '募集の種別で絞り込み');
+  const allKinds = el('option', '', 'すべての種別'); allKinds.value = ''; kindFilter.append(allKinds);
+  for (const k of REQUEST_KINDS) { const opt = el('option', '', k); opt.value = k; kindFilter.append(opt); }
+  const reqCount = el('p', 'meta', '');
   const card = el('div', 'card');
   const draw = () => {
     card.replaceChildren();
+    const shown = items.filter((item) => (!kindFilter.value || item.kind === kindFilter.value)
+      && matchesQuery(`${item.kind} ${item.title} ${item.region} ${item.condition}`, reqSearch.value.trim()));
+    reqCount.textContent = `募集 ${shown.length}件を表示（全${items.length}件、このブラウザ内）`;
     if (!items.length) card.append(el('p', '', '募集はまだありません。'));
-    for (const item of items) {
+    else if (!shown.length) card.append(el('p', '', '条件に合う募集がありません。'));
+    for (const item of shown) {
       const row = el('div', 'row task-row');
       const del = el('button', 'button secondary', '削除');
       del.type = 'button';
@@ -375,14 +445,16 @@ function renderRequests(): void {
         localStorage.setItem(key, JSON.stringify(items));
         draw();
       });
-      row.append(el('span', '', `${item.kind}／${item.title}／希望地域：${item.region || '未入力'}／条件：${item.condition || '未入力'}`), del);
+      row.append(el('span', '', `${item.kind}／${item.title}／希望地域：${item.region || '未入力'}／条件：${item.condition || '未入力'}／登録日：${item.registeredAt || '未記録（旧登録）'}／確認状況：自己申告・未確認`), del);
       card.append(row);
     }
   };
+  reqSearch.addEventListener('input', draw);
+  kindFilter.addEventListener('change', draw);
   draw();
   const form = el('form', 'row');
   const kind = el('select', 'input inline-input');
-  for (const k of ['製造委託','加工委託','部品供給','素材供給','OEM・ODM','共同生産','技術提携','共同研究','その他']) {
+  for (const k of REQUEST_KINDS) {
     const opt = el('option', '', k); opt.value = k; kind.append(opt);
   }
   const title = el('input', 'input'); title.required = true; title.placeholder = '募集内容';
@@ -392,12 +464,12 @@ function renderRequests(): void {
   form.append(kind, title, region, condition, add);
   form.addEventListener('submit', (event) => {
     event.preventDefault();
-    items.push({ kind: kind.value, title: title.value.trim(), region: region.value.trim(), condition: condition.value.trim() });
+    items.push({ kind: kind.value, title: title.value.trim(), region: region.value.trim(), condition: condition.value.trim(), registeredAt: new Date().toLocaleDateString('ja-JP') });
     localStorage.setItem(key, JSON.stringify(items));
     draw();
     form.reset();
   });
-  page.append(card, form);
+  page.append(reqSearch, kindFilter, reqCount, card, form);
   root.replaceChildren(page);
 }
 
@@ -556,7 +628,7 @@ function route(): void {
   else if (hash.startsWith('#/sources')) renderSources();
   else if (hash.startsWith('#/about')) renderAbout();
   else if (hash.startsWith('#/data')) void renderData();
-  else renderHome();
+  else void renderHome();
   window.scrollTo(0, 0);
 }
 
