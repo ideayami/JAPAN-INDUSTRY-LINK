@@ -39,3 +39,11 @@ test('検索連携と登録管理がある', () => {
   assert.match(main, /registeredAt/);
   assert.match(main, /このブラウザの登録工場/);
 });
+test('トップ概況・登録編集・募集検索がある', () => {
+  assert.match(main, /実データの概況/);
+  assert.match(main, /公式サイト掲載あり/);
+  assert.match(main, /編集をやめる/);
+  assert.match(main, /更新しました。登録・更新日を本日に変更/);
+  assert.match(main, /募集の種別で絞り込み/);
+  assert.match(main, /条件に合う募集がありません/);
+});
